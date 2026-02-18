@@ -25,6 +25,7 @@
 
 class em_cmd_t;
 class em_mgr_t;
+class em_ctrl_t;
 
 class em_capability_t {
 

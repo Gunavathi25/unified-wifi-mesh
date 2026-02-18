@@ -1429,6 +1429,7 @@ em_t *em_agent_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em
     mac_addr_str_t mac_str1, mac_str2;
     bssid_t bss_mac;
     mac_address_t client_mac;
+    em_tlv_t    *tlv;
     bool found = false;
     em_string_t al_mac_str;
     em_bss_info_t *em_bss = NULL;
@@ -1625,14 +1626,19 @@ em_t *em_agent_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em
             break;
 
         case em_msg_type_client_steering_req:
-            printf("\n%s:%d: Rcvd Client steering request\n", __func__, __LINE__);
-            em = (em_t *)hash_map_get_first(m_em_map);
-            while (em != NULL) {
-                if ((em->is_al_interface_em() == false)) {
-                    //printf("%s:%d: Found em\n", __func__, __LINE__);
-                    break;
-                }
-                em = (em_t *)hash_map_get_next(m_em_map, em);
+            tlv = em_msg_t(data + (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)),
+                len - (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t))).get_tlv(em_tlv_type_profile2_steering_request);
+            if (tlv == NULL) {
+                tlv = em_msg_t(data + (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)),
+                    len - (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t))).get_tlv(em_tlv_type_steering_request);
+            }
+            dm_easy_mesh_t::macbytes_to_string(tlv->value, mac_str1);
+            printf("\n%s:%d: Rcvd Client steering request for bss %s\n", __func__, __LINE__, mac_str1);
+            if ((em = (em_t *)hash_map_get(m_em_map, mac_str1)) != NULL) {
+                printf("%s:%d: Received Client steering request, found existing BSS:%s\n", __func__, __LINE__, mac_str1);
+            } else {
+                printf("%s:%d: Could not find em for em_msg_type_client_steering_req for bss:%s\n", __func__, __LINE__, mac_str1);
+                return NULL;
             }
             break;
 

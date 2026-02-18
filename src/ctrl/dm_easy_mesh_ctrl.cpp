@@ -348,26 +348,41 @@ int dm_easy_mesh_ctrl_t::analyze_command_steer(em_bus_event_t *evt, em_cmd_t *cm
     int i, j, k, l;
     em_long_string_t wfa;
     em_cmd_steer_params_t	steer_param;
+    bool is_associated = false;
 
     subdoc = &evt->u.subdoc;
-    obj = cJSON_Parse(subdoc->buff);
-    if (obj == NULL) {
-        printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
+
+    // Ensure null-termination for cJSON_Parse
+    char *json_str = (char *)malloc(evt->data_len + 1);
+    memcpy(json_str, subdoc->buff, evt->data_len);
+    json_str[evt->data_len] = '\0'; // Null terminate
+    obj = cJSON_Parse(json_str);
+    if (!obj) {
+        printf("%s:%d Failed to parse: %s\n", __func__, __LINE__, json_str);
+        free(json_str);
         return 0;
     }
+  free(json_str);
 
     snprintf(wfa, sizeof(wfa), "wfa-dataelements:ClientSteer");
 
-    if ((wfa_obj = cJSON_GetObjectItem(obj, wfa)) == NULL) {
-        printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
-        cJSON_free(obj);
-        return 0;
-    }
+    // if ((wfa_obj = cJSON_GetObjectItem(obj, wfa)) == NULL) {
+    //     printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
+    //     cJSON_free(obj);
+    //     return 0;
+    // }
 
-    if ((net_obj = cJSON_GetObjectItem(wfa_obj, "Network")) == NULL) {
-        printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
-        cJSON_free(obj);
-        return 0;
+    // if ((net_obj = cJSON_GetObjectItem(wfa_obj, "Network")) == NULL) {
+    //     printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
+    //     cJSON_free(obj);
+    //     return 0;
+    // }
+    
+    // Directly get "Network" object
+    net_obj = cJSON_GetObjectItem(obj, "Network");
+    if (net_obj == NULL) {
+        // Log a warning but continue — maybe handle default behavior
+        printf("%s:%d: Warning - 'Network' key not found, proceeding.\n", __func__, __LINE__);
     }
 
     if ((dev_list_obj = cJSON_GetObjectItem(net_obj, "DeviceList")) == NULL) {
@@ -375,7 +390,7 @@ int dm_easy_mesh_ctrl_t::analyze_command_steer(em_bus_event_t *evt, em_cmd_t *cm
         cJSON_free(obj);
         return 0;
     }
-
+    memset(&steer_param, 0, sizeof(steer_param));
     for (i = 0; i < cJSON_GetArraySize(dev_list_obj); i++) {
         dev_obj = cJSON_GetArrayItem(dev_list_obj, i);
         if ((radio_list_obj = cJSON_GetObjectItem(dev_obj, "RadioList")) == NULL) {
@@ -407,47 +422,58 @@ int dm_easy_mesh_ctrl_t::analyze_command_steer(em_bus_event_t *evt, em_cmd_t *cm
                     if ((assoc_obj = cJSON_GetObjectItem(sta_obj, "Associated")) == NULL) {
                         continue;
                     }
+                    if (cJSON_IsTrue(assoc_obj)) {
+                        is_associated = true;
+                    } else if (cJSON_IsFalse(assoc_obj)) {
+                        is_associated = false;
+                        continue;
+                    }
 
                     if ((steer_obj = cJSON_GetObjectItem(sta_obj, "ClientSteer")) == NULL) {
                         continue;
                     }
-
-                    dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(sta_mac_obj), steer_param.sta_mac);
-                    dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(bss_id_obj), steer_param.source);
+                    dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(sta_mac_obj), steer_param.params[steer_param.num].sta_mac);
+                    dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(bss_id_obj), steer_param.params[steer_param.num].source);
                     target_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSID");
-                    dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(target_obj), steer_param.target);
+                    if (strncmp(cJSON_GetStringValue(target_obj), "00:00:00:00:00:00", sizeof(mac_addr_str_t)) == 0) {
+                        continue;
+                    }
+
+                    dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(target_obj), steer_param.params[steer_param.num].target);
                     request_mode_obj = cJSON_GetObjectItem(steer_obj, "RequestMode");
                     // Check for "Steering_Opportunity"
                     if (cJSON_GetObjectItem(request_mode_obj, "Steering_Opportunity") != NULL) {
                         cJSON *steer_opp = cJSON_GetObjectItem(request_mode_obj, "Steering_Opportunity");
-                        steer_param.request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_opp));
+                        steer_param.params[steer_param.num].request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_opp));
                     }
                     // Check for "Steering_Mandate"
                     else if (cJSON_GetObjectItem(request_mode_obj, "Steering_Mandate") != NULL) {
                         cJSON *steer_mandate = cJSON_GetObjectItem(request_mode_obj, "Steering_Mandate");
-                        steer_param.request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_mandate));
+                        steer_param.params[steer_param.num].request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_mandate));
                     }
 
                     imminent_obj = cJSON_GetObjectItem(steer_obj, "BTMDisassociationImminent");
-                    steer_param.disassoc_imminent = (cJSON_IsTrue(imminent_obj) == true) ? true:false;
+                    steer_param.params[steer_param.num].disassoc_imminent = (cJSON_IsTrue(imminent_obj) == true) ? true:false;
                     bridged_obj = cJSON_GetObjectItem(steer_obj, "BTMAbridged");
-                    steer_param.btm_abridged = (cJSON_IsTrue(bridged_obj) == true) ? true:false;
+                    steer_param.params[steer_param.num].btm_abridged = (cJSON_IsTrue(bridged_obj) == true) ? true:false;
                     link_obj = cJSON_GetObjectItem(steer_obj, "LinkRemovalImminent");
-                    steer_param.link_removal_imminent = (cJSON_IsTrue(link_obj) == true) ? true:false;
+                    steer_param.params[steer_param.num].link_removal_imminent = (cJSON_IsTrue(link_obj) == true) ? true:false;
                     opportunity_obj = cJSON_GetObjectItem(steer_obj, "SteeringOpportunityWindow");
-                    steer_param.steer_opportunity_win = static_cast<unsigned int> (cJSON_GetNumberValue(opportunity_obj));
+                    steer_param.params[steer_param.num].steer_opportunity_win = static_cast<unsigned int> (cJSON_GetNumberValue(opportunity_obj));
                     timer_obj = cJSON_GetObjectItem(steer_obj, "BTMDisassociationTimer");
-                    steer_param.btm_disassociation_timer = static_cast<unsigned int> (cJSON_GetNumberValue(timer_obj));
+                    steer_param.params[steer_param.num].btm_disassociation_timer = static_cast<unsigned int> (cJSON_GetNumberValue(timer_obj));
                     op_class_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSOperatingClass");
-                    steer_param.target_op_class = static_cast<unsigned int> (cJSON_GetNumberValue(op_class_obj));
+                    steer_param.params[steer_param.num].target_op_class = static_cast<unsigned int> (cJSON_GetNumberValue(op_class_obj));
                     channel_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSChannel");
-                    steer_param.target_channel = static_cast<unsigned int> (cJSON_GetNumberValue(channel_obj));
+                    steer_param.params[steer_param.num].target_channel = static_cast<unsigned int> (cJSON_GetNumberValue(channel_obj));
 
-                    num += analyze_sta_steer(steer_param, cmd);
+                    steer_param.num++;
                 }
             }
         }
     }
+    em_printfout("Steer sta num: %d\n", num);
+    num += analyze_sta_steer(steer_param, cmd);
     cJSON_free(obj);
 
     return num;

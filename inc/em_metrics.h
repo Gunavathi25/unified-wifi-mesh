@@ -141,8 +141,7 @@ class em_metrics_t {
 	 * @note Ensure that the MAC address provided is valid and that the system is
 	 * capable of sending the response before calling this function.
 	 */
-	int send_associated_link_metrics_response(mac_address_t sta_mac, unsigned short msg_id);
-
+	int send_associated_link_metrics_response(mac_address_t sta_mac, unsigned short msg_id, unsigned char *dst);
 	/**!
 	 * @brief Sends link metrics message for associated stations.
 	 *

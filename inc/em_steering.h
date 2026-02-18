@@ -39,7 +39,7 @@ class em_steering_t {
 	 * @note Ensure that the client is ready to receive the steering request before calling this function.
 	 */
 	int send_client_steering_req_msg();
-    
+        int send_client_steering_req_msg(em_steering_req_t *req, bool if_multiband); 
 	/**!
 	 * @brief Sends a client association control request message.
 	 *
@@ -118,7 +118,7 @@ class em_steering_t {
 	 *
 	 * @note Ensure that the buffer is properly allocated and the length is correctly specified.
 	 */
-	int handle_client_steering_req(unsigned char *buff, unsigned int len);
+	int handle_client_steering_req(unsigned char *buff, unsigned int len, unsigned int type);
     
 	/**!
 	 * @brief Handles the client steering report.
@@ -195,7 +195,7 @@ class em_steering_t {
 	 *
 	 * @note Ensure the buffer is sufficiently large to hold the TLV.
 	 */
-	short create_btm_request_tlv(unsigned char *buff);
+	short create_btm_request_tlv(unsigned char *buff, em_steering_req_t *req, bool if_multiband);
 
 public:
 	

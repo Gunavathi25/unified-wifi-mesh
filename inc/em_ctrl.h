@@ -455,7 +455,7 @@ public:
 	void handle_bsta_cap_req(em_bus_event_t *evt);
 
 	void handle_link_stats_alarm_report(em_bus_event_t *evt);
-
+        void handle_steer_trigger();
 	/**!
 	 * @brief 
 	 * This function handles input/output operations.

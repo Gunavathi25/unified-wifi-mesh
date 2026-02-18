@@ -835,12 +835,27 @@ bus_error_t tr_181_t::set_node_sync(char *event_name, raw_data_t *p_data, bus_us
 
 bus_error_t tr_181_t::subs_policy_config(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
 {
+	if (strncmp(event_name,TEST_STEER_STA, strlen(TEST_STEER_STA)) == 0) {
+        // em_printfout("Steer sta event json Event rcvd: %s", p_data->raw_data.bytes);
+
+        em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
+        //em_printfout("Steer sta event json Event rcvd: %s\n", p_data->raw_data.bytes);
+        unsigned char* data =
+            static_cast<unsigned char*>(p_data->raw_data.bytes);
+
+        printf("    ===>>> subs_policy_config last Byte: %02X %02X\n",
+       data[p_data->raw_data_len - 1],
+       data[p_data->raw_data_len]);
+        em_ctrl->io_process(em_bus_event_type_steer_sta,  reinterpret_cast<char*>(p_data->raw_data.bytes), p_data->raw_data_len);
+        return bus_error_success;
+	}
     em_printfout(" Subs Event rcvd: %s\n Policy cfg is of len: %d and : \n%s", event_name, p_data->raw_data_len, p_data->raw_data.bytes);
 
     //send it to decode and apply policy
     em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
 
-    em_ctrl->io_process(em_bus_event_type_set_policy,  reinterpret_cast<char*>(p_data->raw_data.bytes), p_data->raw_data_len);
+   // em_ctrl->io_process(em_bus_event_type_set_policy,  reinterpret_cast<char*>(p_data->raw_data.bytes), p_data->raw_data_len);
+   em_ctrl->io_process(em_bus_event_type_steer_sta,  reinterpret_cast<char*>(p_data->raw_data.bytes), p_data->raw_data_len);
     return bus_error_success;
 }
 

@@ -218,6 +218,7 @@ void dm_sta_t::encode(cJSON *obj, em_get_sta_list_reason_t reason)
         cJSON_AddStringToObject(obj, "SupportedOperatingClasses", m_sta_info.supp_op_classes);
         cJSON_AddStringToObject(obj, "ExtendedCapabilities", m_sta_info.ext_cap);
         cJSON_AddStringToObject(obj, "RMEnabledCapabilities", m_sta_info.rm_cap);
+	cJSON_AddNumberToObject(obj, "Muti-band", m_sta_info.multi_band_cap);
         cJSON *vendor_info = cJSON_CreateArray();
         for (unsigned int i = 0; i < m_sta_info.num_vendor_infos; i++) {
             cJSON *vendor = cJSON_CreateObject();
@@ -469,12 +470,12 @@ void dm_sta_t::decode_sta_capability(dm_sta_t *sta)
                 dm_easy_mesh_t::hex(tag->length, tag->value, sizeof(em_long_string_t), sta->m_sta_info.ext_cap);
                 if (tag->length >= 3) {
                     if (tag->value[2] & (1 << 3)) {
-                        sta->m_sta_info.multi_band_cap = true;
+                        sta->m_sta_info.bss_transition = true;
                     } else {
-                        sta->m_sta_info.multi_band_cap = false;
+                        sta->m_sta_info.bss_transition = false;
                     }
                 } else {
-                    sta->m_sta_info.multi_band_cap = false;
+                    sta->m_sta_info.bss_transition = false;
                 }
                 break;
 

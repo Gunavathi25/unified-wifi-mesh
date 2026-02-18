@@ -44,6 +44,8 @@
 #include "dm_easy_mesh.h"
 #include "em_cmd_exec.h"
 #include "em_cmd_client_cap.h"
+#include "em_ctrl.h"
+#include "dm_easy_mesh_ctrl.h"
 
 int em_capability_t::send_ap_cap_report_msg(unsigned char *dst, unsigned short msg_id)
 {
@@ -807,6 +809,7 @@ int em_capability_t::handle_client_cap_report(unsigned char *buff, unsigned int 
         dm->set_db_cfg_param(db_cfg_type_sta_list_update, "");
         em_printfout("New client updated to db: %s", key);
     }
+    get_mgr()->io_process(em_bus_event_type_steer_trigger, static_cast<unsigned char*>(nullptr), 0);
     return 0;
 }
 
@@ -1425,7 +1428,7 @@ void em_capability_t::process_agent_state()
 
 em_capability_t::em_capability_t()
 {
-
+   m_cap_query_tx_cnt = 0;
 }
 
 em_capability_t::~em_capability_t()

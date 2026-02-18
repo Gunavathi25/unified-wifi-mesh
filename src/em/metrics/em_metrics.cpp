@@ -124,20 +124,21 @@ int em_metrics_t::handle_assoc_sta_vendor_link_metrics_tlv(unsigned char *buff, 
 int em_metrics_t::handle_associated_sta_link_metrics_query(unsigned char *buff, unsigned int len)
 {
     mac_address_t sta;
+    em_cmdu_t *cmdu;
     em_tlv_t *tlv;
     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+    em_raw_hdr_t *hdr = (em_raw_hdr_t *)buff;
 
     if (em_msg_t(em_msg_type_assoc_sta_link_metrics_query, em_profile_type_3, buff, len).validate(errors) == 0) {
         printf("%s:%d:Assoc STA Link Metrics query message validation failed\n",__func__,__LINE__);
         return -1;
     }
-
+    cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
     tlv = reinterpret_cast<em_tlv_t *> (buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
 
     memcpy(sta, tlv->value, sizeof(mac_address_t));
-    em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
-
-    send_associated_link_metrics_response(sta, ntohs(cmdu->id));
+    
+    send_associated_link_metrics_response(sta, ntohs(cmdu->id), hdr->src);
     set_state(em_state_agent_configured);
 
     return 0;
@@ -672,13 +673,13 @@ void em_metrics_t::send_associated_sta_link_metrics_resp_msg()
     dm = get_current_cmd()->get_data_model();
     sta = static_cast<dm_sta_t *> (hash_map_get_first(dm->m_sta_assoc_map));
     while (sta != NULL) {
-        send_associated_link_metrics_response(sta->m_sta_info.id, dm->get_msg_id());
+        send_associated_link_metrics_response(sta->m_sta_info.id, dm->get_msg_id(), get_data_model()->get_ctl_mac());
         sta = static_cast<dm_sta_t *> (hash_map_get_next(dm->m_sta_assoc_map, sta));
     }
     set_state(em_state_agent_configured);
 }
 
-int em_metrics_t::send_associated_link_metrics_response(mac_address_t sta_mac, unsigned short msg_id)
+int em_metrics_t::send_associated_link_metrics_response(mac_address_t sta_mac, unsigned short msg_id, unsigned char *dst)
 {
     unsigned char buff[MAX_EM_BUFF_SZ];
     char *errors[EM_MAX_TLV_MEMBERS] = {0};
@@ -710,7 +711,7 @@ int em_metrics_t::send_associated_link_metrics_response(mac_address_t sta_mac, u
 
     dm_easy_mesh_t::macbytes_to_string(sta_mac, mac_str);
 
-    memcpy(tmp, dm->get_ctl_mac(), sizeof(mac_address_t));
+    memcpy(tmp, (unsigned char *)dst, sizeof(mac_address_t));
     tmp += sizeof(mac_address_t);
     len += sizeof(mac_address_t);
 

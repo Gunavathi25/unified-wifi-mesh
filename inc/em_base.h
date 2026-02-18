@@ -869,6 +869,13 @@ typedef struct {
 }__attribute__((__packed__)) em_steering_btm_rprt_t;
 
 typedef struct {
+    bssid_t target_bssids;
+    unsigned char target_bss_op_class;
+    unsigned char target_bss_channel_num;
+}__attribute__((__packed__)) em_steering_req_bss_list_t;
+
+
+typedef struct {
     bssid_t bssid;
     unsigned char reserved : 4;
     unsigned char btm_link_removal_imminent : 1;
@@ -878,11 +885,9 @@ typedef struct {
     unsigned short steering_opportunity_window;
     unsigned short btm_dissoc_timer;
     unsigned char sta_list_count;
-    mac_address_t sta_mac_addr;
+    mac_address_t sta_mac_addr[16];
     unsigned char target_bssid_list_count;
-    bssid_t target_bssids;
-    unsigned char target_bss_op_class;
-    unsigned char target_bss_channel_num;
+    em_steering_req_bss_list_t bss_list[16];
 }__attribute__((__packed__)) em_steering_req_t;
 
 typedef struct {
@@ -2353,6 +2358,7 @@ typedef struct {
     unsigned int    num_vendor_infos;
     bool            multi_band_cap;
     unsigned int    num_beacon_meas_report;
+    bool            bss_transition;
     unsigned int    beacon_report_len;
     unsigned char   beacon_report_elem[EM_MAX_BEACON_MEASUREMENT_LEN];
 
@@ -2797,6 +2803,7 @@ typedef enum {
     em_bus_event_type_recv_csa_beacon_frame,
     em_bus_event_type_bsta_cap_req,
     em_bus_event_type_link_quality_report,
+    em_bus_event_type_steer_trigger,
 
     em_bus_event_type_max
 } em_bus_event_type_t;
@@ -3008,6 +3015,11 @@ typedef struct {
     unsigned int    btm_disassociation_timer;
     unsigned int 	target_op_class;
     unsigned int	target_channel;
+} em_steer_params_t;
+
+typedef struct {
+    unsigned int num;
+    em_steer_params_t  params[MAX_STA_TO_DISASSOC];
 } em_cmd_steer_params_t;
 
 typedef struct {

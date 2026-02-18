@@ -149,6 +149,77 @@ int em_steering_t::send_client_assoc_ctrl_req_msg(em_client_assoc_ctrl_req_t *as
 
 int em_steering_t::send_client_steering_req_msg()
 {
+    em_cmd_t *pcmd;
+    em_steer_params_t *steer_param;
+    em_steering_req_t agile_req, non_agile_req, *req_ptr;
+    int agile_sta_cnt = 0, non_agile_sta_cnt = 0;
+    short len = 0;
+    dm_sta_t *sta;
+    dm_easy_mesh_t *dm = get_data_model();
+    em_cmd_steer_params_t *params = &get_current_cmd()->m_param.u.steer_params;
+
+    pcmd = get_current_cmd();
+    for (int i = 0; i < params->num; i++) {
+        steer_param = &params->params[i];
+        sta = dm->find_sta(steer_param->sta_mac, steer_param->source);
+
+        if(sta != NULL) {
+            req_ptr = (sta->m_sta_info.multi_band_cap) ? &agile_req : &non_agile_req;
+            if (sta->m_sta_info.multi_band_cap == true) {
+                agile_sta_cnt++;
+            } else {
+                non_agile_sta_cnt++;
+            }
+
+            memcpy(&req_ptr->bssid, get_data_model()->m_bss[0].m_bss_info.bssid.mac, sizeof(bssid_t));
+            req_ptr->req_mode                            = steer_param->request_mode;
+            req_ptr->btm_dissoc_imminent                 = steer_param->disassoc_imminent;
+            req_ptr->btm_abridged                        = steer_param->btm_abridged;
+            //ignore this if its a mandate req
+            req_ptr->steering_opportunity_window         = htons((steer_param->request_mode == 1) ? 0 : steer_param->steer_opportunity_win);
+            req_ptr->btm_dissoc_timer                    = htons(steer_param->btm_disassociation_timer);
+            req_ptr->target_bssid_list_count             = 1;
+            for (int i = 0; i < req_ptr->target_bssid_list_count; i++) {
+                memcpy(req_ptr->bss_list[i].target_bssids, steer_param->target, sizeof(mac_addr_t));
+                req_ptr->bss_list[i].target_bss_op_class       = steer_param->target_op_class;
+                req_ptr->bss_list[i].target_bss_channel_num    = steer_param->target_channel;
+            }
+        }
+    }
+
+    agile_req.sta_list_count = agile_sta_cnt;
+    non_agile_req.sta_list_count = non_agile_sta_cnt;
+
+    agile_sta_cnt = non_agile_sta_cnt = 0;
+    for (int i = 0; i < params->num; i++) {
+        steer_param = &params->params[i];
+        sta = dm->find_sta(steer_param->sta_mac, steer_param->source);
+        if (sta == NULL) {
+            continue;
+        }
+
+        req_ptr = (sta->m_sta_info.multi_band_cap) ? &agile_req : &non_agile_req;
+        int index = (sta->m_sta_info.multi_band_cap) ? agile_sta_cnt++ : non_agile_sta_cnt++;
+        memcpy(&req_ptr->sta_mac_addr[index], steer_param->sta_mac, sizeof(mac_address_t));
+    }
+
+    if (agile_req.sta_list_count > 0) {
+        //len = sizeof(em_steering_req_t);// + (agile_sta_cnt * sizeof(mac_addr_t)) + (agile_req.target_bssid_list_count * sizeof(em_steering_req_bss_list_t));
+        printf("%s:%d: Sending agile multiband request for sta entries %d\n", __func__, __LINE__, agile_req.sta_list_count);
+        send_client_steering_req_msg(&agile_req, true);
+    }
+
+    if (non_agile_req.sta_list_count > 0) {
+        //len = sizeof(em_steering_req_t);// + (non_agile_sta_cnt * sizeof(mac_addr_t)) + sizeof(em_steering_req_bss_list_t);
+        printf("%s:%d: Sending non agile multiband request for sta entries %d\n", __func__, __LINE__, non_agile_req.sta_list_count);
+        send_client_steering_req_msg(&non_agile_req, false);
+    }
+
+    return len;
+}
+
+int em_steering_t::send_client_steering_req_msg(em_steering_req_t *req, bool if_multiband)
+{
     unsigned char buff[MAX_EM_BUFF_SZ];
     char *errors[EM_MAX_TLV_MEMBERS] = {0};
     unsigned short  msg_type = em_msg_type_client_steering_req;
@@ -158,9 +229,7 @@ int em_steering_t::send_client_steering_req_msg()
     em_tlv_t *tlv;
     unsigned char *tmp = buff;
     unsigned short type = htons(ETH_P_1905);
-    dm_easy_mesh_t *dm;
-
-    dm = get_data_model();
+    dm_easy_mesh_t *dm = get_data_model();
 
     memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
     tmp += sizeof(mac_address_t);
@@ -187,8 +256,13 @@ int em_steering_t::send_client_steering_req_msg()
 
     // 17.2.29 Steering Request TLV/ Profile-2 Steering Request TLV 17.2.57
     tlv = reinterpret_cast<em_tlv_t *> (tmp);
-    tlv->type = em_tlv_type_steering_request;
-    sz = create_btm_request_tlv(tlv->value);
+    if (if_multiband == true) {
+        tlv->type = em_tlv_type_profile2_steering_request;
+    } else {
+        tlv->type = em_tlv_type_steering_request;
+    }
+    sz = create_btm_request_tlv(tlv->value, req, if_multiband);
+
     tlv->len = htons(static_cast<short unsigned int> (sz));
 
 	tmp += (sizeof(em_tlv_t) + static_cast<size_t> (sz));
@@ -202,7 +276,7 @@ int em_steering_t::send_client_steering_req_msg()
     tmp += (sizeof (em_tlv_t));
     len += (sizeof (em_tlv_t));
 
-    if (em_msg_t(em_msg_type_client_steering_req, em_profile_type_2, buff, static_cast<unsigned int> (len)).validate(errors) == 0) {
+    if (em_msg_t((em_msg_type_t)msg_type, em_profile_type_2, buff, static_cast<unsigned int> (len)).validate(errors) == 0) {
         printf("Client Steering Request msg validation failed\n");
         return -1;
     }
@@ -229,6 +303,7 @@ int em_steering_t::send_btm_report_msg(mac_address_t sta, bssid_t bss)
     unsigned char *tmp = buff;
     short sz = 0;
     unsigned short type = htons(ETH_P_1905);
+    short msg_id = em_msg_type_client_steering_btm_rprt;
     dm_easy_mesh_t *dm = get_data_model();
 
     memcpy(tmp, dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
@@ -247,7 +322,7 @@ int em_steering_t::send_btm_report_msg(mac_address_t sta, bssid_t bss)
 
     memset(tmp, 0, sizeof(em_cmdu_t));
     cmdu->type = htons(msg_type);
-    cmdu->id = htons(get_mgr()->get_next_msg_id());
+    cmdu->id = htons(static_cast<uint16_t> (msg_id));
     cmdu->last_frag_ind = 1;
 
     tmp += sizeof(em_cmdu_t);
@@ -280,7 +355,8 @@ int em_steering_t::send_btm_report_msg(mac_address_t sta, bssid_t bss)
         return -1;
     }
 
-    printf("%s:%d: Steering BTM report send success\n", __func__, __LINE__);
+    printf("%s:%d: Steering BTM report send success:%d\n", __func__, __LINE__);
+    set_state(em_state_agent_configured);
 
     return static_cast<int> (len);
 }
@@ -315,7 +391,7 @@ int em_steering_t::send_1905_ack_message(mac_addr_t sta_mac, unsigned short msg_
 
     memset(tmp, 0, sizeof(em_cmdu_t));
     cmdu->type = htons(msg_type);
-    cmdu->id = htons(msg_id);
+    cmdu->id = htons(static_cast<uint16_t> (msg_id));
     cmdu->last_frag_ind = 1;
 
     tmp += sizeof(em_cmdu_t);
@@ -352,33 +428,41 @@ int em_steering_t::send_1905_ack_message(mac_addr_t sta_mac, unsigned short msg_
     return static_cast<int> (len);
 }
 
-short em_steering_t::create_btm_request_tlv(unsigned char *buff)
+short em_steering_t::create_btm_request_tlv(unsigned char *buff, em_steering_req_t *req, bool if_multiband)
 {
-    size_t len = 0;
-    em_steering_req_t *req = reinterpret_cast<em_steering_req_t *> (buff);
-    em_cmd_steer_params_t *params = &get_current_cmd()->m_param.u.steer_params;
+    short len = 0;
+    em_profile2_steering_req_t *preq = reinterpret_cast<em_profile2_steering_req_t *> (buff);
+    unsigned char *tmp = buff;
+    mac_addr_str_t mac_str;
 
-    memcpy(&req->bssid, get_data_model()->m_bss[0].m_bss_info.bssid.mac, sizeof(bssid_t));
-    req->req_mode                           = static_cast<unsigned char>(params->request_mode) & 0x01;
-    req->btm_dissoc_imminent                = params->disassoc_imminent;
-    req->btm_abridged                       = params->btm_abridged;
-    req->btm_link_removal_imminent = params->link_removal_imminent;
-    if(params->request_mode == 1)
-    {
-        //ignore this
-    req->steering_opportunity_window        = 0;
-    } else {
-        req->steering_opportunity_window    = static_cast<short unsigned int> (params->steer_opportunity_win);
+    // Calculate the offset for sta_mac_addr
+    size_t offset_sta_mac_addr = sizeof(bssid_t) + (sizeof(unsigned char) * 2) + (sizeof(unsigned short) * 2);
+
+    memcpy(&preq->agile_multiband, req, offset_sta_mac_addr);
+    tmp += offset_sta_mac_addr;
+    len += offset_sta_mac_addr;
+
+    // Copy the MAC addresses to the buffer
+    for (int i = 0; i < req->sta_list_count; i++) {
+        memcpy(tmp, req->sta_mac_addr[i], sizeof(mac_address_t));
+        tmp += sizeof(mac_address_t);
+        len += sizeof(mac_address_t);
     }
-    req->btm_dissoc_timer                   = htons(static_cast<uint16_t> (params->btm_disassociation_timer));
-    req->sta_list_count                     = 1;
-    memcpy(req->sta_mac_addr, params->sta_mac, sizeof(mac_addr_t));
-    req->target_bssid_list_count            = 1;
-    memcpy(req->target_bssids, params->target, sizeof(mac_addr_t));
-    req->target_bss_op_class                = static_cast<unsigned char> (params->target_op_class);
-    req->target_bss_channel_num             = static_cast<unsigned char> (params->target_channel);
+    memcpy(tmp, &req->target_bssid_list_count, sizeof(unsigned char));
+    tmp += sizeof(unsigned char);
+    len += sizeof(unsigned char);
 
-    len += sizeof(em_steering_req_t);
+    for (int i = 0; i < req->target_bssid_list_count; i++) {
+        memcpy(tmp, &req->bss_list[i], sizeof(em_steering_req_bss_list_t));
+        tmp += sizeof(em_steering_req_bss_list_t);
+        len += sizeof(em_steering_req_bss_list_t);
+    }
+
+    if (if_multiband == true) {
+        preq->reason_code = 1;
+        tmp += sizeof(preq->reason_code);
+        len += sizeof(preq->reason_code);
+    }
 
     return static_cast<short> (len);
 }
@@ -415,6 +499,12 @@ short em_steering_t::create_error_code_tlv(unsigned char *buff, int val, mac_add
     short len = 0;
     unsigned char *tmp = buff;
 
+
+    em_cmd_t *pcmd = get_current_cmd();
+    if (pcmd == NULL) {
+        return len;
+    }
+
     memcpy(tmp, &val, sizeof(unsigned char));
     tmp += sizeof(unsigned char);
     len += static_cast<short> (sizeof(unsigned char));
@@ -426,28 +516,60 @@ short em_steering_t::create_error_code_tlv(unsigned char *buff, int val, mac_add
     return len;
 }
 
-int em_steering_t::handle_client_steering_req(unsigned char *buff, unsigned int len)
+int em_steering_t::handle_client_steering_req(unsigned char *buff, unsigned int len, unsigned int type)
 {
     em_tlv_t *tlv;
     char *errors[EM_MAX_TLV_MEMBERS] = {0};
-    em_steering_req_t *steer_req;
+    em_steering_req_t steer_req;
     mac_addr_str_t mac_str;
+    int tlv_len = 0;
+    unsigned char *tmp;
+    int sta_count = 0;
 
-    if (em_msg_t(em_msg_type_client_steering_req, em_profile_type_2, buff, len).validate(errors) == 0) {
-        printf("%s:%d:Client Steering Request message validation failed\n",__func__,__LINE__);
+    memset(&steer_req, 0, sizeof(steer_req));
+
+    // Calculate the offset for sta_mac_addr and bss_list
+    size_t offset_sta_mac_addr = sizeof(bssid_t) + (sizeof(unsigned char) * 2) + (sizeof(unsigned short) * 2);
+
+    if (em_msg_t((em_msg_type_t)type, em_profile_type_2, buff, len).validate(errors) == 0) {
+        printf("%s:%d:Client Steering Request message validation failed\n");
         return -1;
     }
 
-    tlv = reinterpret_cast<em_tlv_t *> (buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
-    steer_req =  reinterpret_cast<em_steering_req_t *> (&tlv->value);
     em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
 
-    dm_easy_mesh_t::macbytes_to_string(steer_req->sta_mac_addr, mac_str);
-    printf("%s:%d Recived steer req for sta=%s\n", __func__, __LINE__, mac_str);
-    
-	get_mgr()->io_process(em_bus_event_type_bss_tm_req, reinterpret_cast<unsigned char *> (steer_req), sizeof(em_steering_req_t));
+    tlv = (em_tlv_t *)(buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
+    tlv_len = ntohs(tlv->len);
+    tmp = reinterpret_cast<unsigned char *> (&tlv->value);
 
-    send_1905_ack_message(steer_req->sta_mac_addr, ntohs(cmdu->id));
+    memcpy(&steer_req, tmp, offset_sta_mac_addr);
+    tmp += offset_sta_mac_addr;
+    len += offset_sta_mac_addr;
+
+    sta_count = offset_sta_mac_addr;
+    for (int i = 0; i < steer_req.sta_list_count; i++) {
+        dm_easy_mesh_t::macbytes_to_string(&tmp[sta_count + i], mac_str);
+        printf("%s:%d Recived steer req for sta=%s\n", __func__, __LINE__, mac_str);
+        sta_count += sizeof(mac_address_t);
+    }
+
+    memcpy(steer_req.sta_mac_addr, tmp, (sizeof(mac_addr_t) * steer_req.sta_list_count));
+    tmp += sizeof(mac_addr_t) * steer_req.sta_list_count;
+    len += sizeof(mac_addr_t) * steer_req.sta_list_count;
+
+    memcpy(&steer_req.target_bssid_list_count, tmp, sizeof(unsigned char));
+    tmp += sizeof(unsigned char);
+    len += sizeof(unsigned char);
+
+    for (int i = 0; i < steer_req.target_bssid_list_count; i++) {
+        memcpy(&steer_req.bss_list[i], tmp, sizeof(em_steering_req_bss_list_t));
+        tmp += sizeof(em_steering_req_bss_list_t);
+        len += sizeof(em_steering_req_bss_list_t);
+    }
+
+    get_mgr()->io_process(em_bus_event_type_bss_tm_req, reinterpret_cast<unsigned char *> (&steer_req), sizeof(steer_req));
+
+    send_1905_ack_message(&tmp[offset_sta_mac_addr], ntohs(cmdu->id));
 
     return 0;
 }
@@ -515,11 +637,13 @@ void em_steering_t::process_agent_state()
 
 void em_steering_t::process_msg(unsigned char *data, unsigned int len)
 {
-    em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *> (data + sizeof(em_raw_hdr_t));
+    em_cmdu_t *cmdu;
+
+    cmdu = reinterpret_cast<em_cmdu_t *> (data + sizeof(em_raw_hdr_t));
 
     switch (htons(cmdu->type)) {
         case em_msg_type_client_steering_req:
-            handle_client_steering_req(data, len);
+            handle_client_steering_req(data, len, htons(cmdu->type));
             break;
 
         case em_msg_type_client_steering_btm_rprt:

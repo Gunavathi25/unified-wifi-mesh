@@ -459,6 +459,68 @@ void em_ctrl_t::handle_link_stats_alarm_report(em_bus_event_t *evt)
     cJSON_Delete(parent);
 }
 
+void em_ctrl_t::handle_steer_trigger()
+{
+#if 1
+	wifi_bus_desc_t *desc = NULL;
+    cJSON *parent = NULL;
+    char *str = NULL;
+    raw_data_t raw;
+
+
+    if((desc = get_bus_descriptor()) == NULL) {
+        printf("%s:%d descriptor is null\n", __func__, __LINE__);
+    }
+
+    em_printfout("\n%s:%d test_steer start\n", __func__, __LINE__);
+
+    /* Read policy JSON from /nik/orch/test_steer.json and publish it */
+    const char *policy_path = "/nik/orch/test_steer.json";
+    FILE *fp = fopen(policy_path, "rb");
+    if (!fp) {
+        printf("%s:%d Failed to open %s: %s\n", __func__, __LINE__, policy_path, strerror(errno));
+    } else {
+        if (fseek(fp, 0, SEEK_END) != 0) {
+            printf("%s:%d fseek failed\n", __func__, __LINE__);
+            fclose(fp);
+        } else {
+            long fsize = ftell(fp);
+            rewind(fp);
+            if (fsize <= 0) {
+                printf("%s:%d Empty or invalid file size: %ld\n", __func__, __LINE__, fsize);
+                fclose(fp);
+            } else {
+                char *buf = (char*)malloc((size_t)fsize + 1);
+                if (!buf) {
+                    printf("%s:%d malloc failed\n", __func__, __LINE__);
+                    fclose(fp);
+                } else {
+                    size_t read = fread(buf, 1, (size_t)fsize, fp);
+                    buf[read] = '\0';
+                    fclose(fp);
+
+                    em_printfout("%s:%d Read %zu bytes from %s\n", __func__, __LINE__, read, policy_path);
+
+                    raw_data_t raw;
+                    memset(&raw, 0, sizeof(raw));
+                    raw.data_type = bus_data_type_string;
+                    raw.raw_data.bytes = reinterpret_cast<unsigned char*>(buf);
+                    raw.raw_data_len = static_cast<unsigned int>(read);
+
+                    if (desc->bus_event_publish_fn(m_data_model.get_bus_hdl(), TEST_STEER_STA, &raw) == 0) {
+                        printf("%s:%d Policy published successfully\n", __func__, __LINE__);
+                    } else {
+                        printf("%s:%d Policy publish failed\n", __func__, __LINE__);
+                    }
+
+                    free(buf);
+                }
+            }
+        }
+    }
+#endif
+}
+
 void em_ctrl_t::handle_dirty_dm()
 {
 	m_data_model.handle_dirty_dm();
@@ -622,7 +684,11 @@ void em_ctrl_t::handle_bus_event(em_bus_event_t *evt)
         case em_bus_event_type_link_quality_report:
            handle_link_stats_alarm_report(evt);
            break;
-	
+
+        case em_bus_event_type_steer_trigger:
+            handle_steer_trigger();
+            break;
+	    
         default:
             break;
     }
@@ -1089,6 +1155,9 @@ void em_ctrl_t::start_complete()
          { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_LINKSTATS_ALARM), bus_element_type_method,
             { NULL, NULL , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
             { bus_data_type_string, false, 0, 0, 0, NULL } },
+	 { TEST_STEER_STA, bus_element_type_method,
+            { NULL, tr_181_t::policy_config , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+            { bus_data_type_string, false, 0, 0, 0, NULL } },
 	};
 
 	if (m_data_model.is_initialized() == false) {
@@ -1159,6 +1228,11 @@ void em_ctrl_t::start_complete()
 
     if (desc->bus_event_subs_fn(m_data_model.get_bus_hdl(), DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_CFG_POLICY, reinterpret_cast<void *> (&tr_181_t::subs_policy_config), NULL, 0) != 0) {
         em_printfout("bus subscribe failed");
+        return;
+    }
+
+    if (desc->bus_event_subs_fn(m_data_model.get_bus_hdl(), TEST_STEER_STA, (void *)&tr_181_t::subs_policy_config, NULL, 0) != 0) {
+        printf("%s:%d bus get failed\n", __func__, __LINE__);
         return;
     }
 }

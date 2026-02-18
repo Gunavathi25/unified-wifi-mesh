@@ -1557,7 +1557,7 @@ int em_configuration_t::handle_topology_notification(unsigned char *buff, unsign
             snprintf(key, sizeof(em_long_string_t), "%s@%s@%s", sta_mac_str, bssid_str, radio_mac_str);
 
             //em_printfout("Client Device:%s %s to BSSID: %s\n", sta_mac_str,
-            //        (assoc_evt_tlv->assoc_event == 1)?"associated":"disassociated", bssid_str);
+            //        (assoc_evt_tlv->assoc_event == 1)?"associated to":"disassociated from", bssid_str);
             if ((assoc_evt_tlv->assoc_event == false)) {
                 //if disassoc, update db with thi sta_info info
                 memset(&sta_info, 0, sizeof(em_sta_info_t));

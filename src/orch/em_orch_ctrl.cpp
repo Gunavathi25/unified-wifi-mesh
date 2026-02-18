@@ -213,7 +213,7 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_fini(em_cmd_t *pcmd, em_t *em)
         case em_cmd_type_sta_assoc:
             if (em->get_cap_query_tx_count() >= EM_MAX_CAP_QUERY_TX_THRESH) {
                 em->set_cap_query_tx_count(0);
-                em_printfout("Maximum renew tx threshold crossed, transitioning to fini");
+		em_printfout("Maximum cap query threshold crossed, transitioning to fini");
                 em->set_state(em_state_ctrl_configured);
                 return true;
             } else if (em->get_state() == em_state_ctrl_sta_cap_confirmed) {
@@ -230,16 +230,12 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_fini(em_cmd_t *pcmd, em_t *em)
             }
             break;
         case em_cmd_type_sta_steer:
-            if (em->get_client_steering_req_tx_count() >= EM_MAX_CLIENT_STEER_REQ_TX_THRESH
-                || (em->get_state() == em_state_ctrl_steer_btm_req_ack_rcvd)) {
-                em->set_client_steering_req_tx_count(0);
-                em->set_state(em_state_ctrl_configured);
-                printf("%s:%d: Maximum client steering req threshold crossed, transitioning to fini\n", __func__, __LINE__);
+            if (em->get_state() == em_state_ctrl_configured) {
                 return true;
-            } else if (em->get_state() == em_state_ctrl_configured) {
+             } else if (em->get_state() == em_state_ctrl_steer_btm_req_ack_rcvd) {
                 return true;
-            }
-            break;
+             }
+             break;
 
         case em_cmd_type_sta_disassoc:
             if (em->get_client_assoc_ctrl_req_tx_count() >= EM_MAX_CLIENT_ASSOC_CTRL_REQ_TX_THRESH) {
@@ -501,7 +497,9 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
     unsigned int count = 0, i;
     mac_addr_str_t mac_str;
     em_disassoc_params_t *disassoc_param;
+    em_steer_params_t *steer_param;
     dm_sta_t *sta;
+    bool em_pushed = false;
 	mac_address_t null_mac = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
     if (pcmd->m_type == em_cmd_type_em_config) {
@@ -600,9 +598,20 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
                 break;
 
             case em_cmd_type_sta_steer:
-                if (em->find_sta(pcmd->m_param.u.steer_params.sta_mac, pcmd->m_param.u.steer_params.source) != NULL) {
-                    queue_push(pcmd->m_em_candidates, em);
-                    count++;
+                em_pushed = false;
+                if (em->is_al_interface_em() == false)
+                {
+                    for (i = 0; i < pcmd->m_param.u.steer_params.num; i++) {
+                        steer_param = &pcmd->m_param.u.steer_params.params[i];
+                        sta = em->find_sta(steer_param->sta_mac, steer_param->source);
+                        if ((sta != NULL) && (sta->m_sta_info.associated != false)) {
+                            queue_push(pcmd->m_em_candidates, em);
+                            count++;
+                            dm_easy_mesh_t::macbytes_to_string(em->get_radio_interface_mac(), mac_str);
+                            printf("%s:%d:Found em this STA for rad=%s, candidate count: %d\n", __func__, __LINE__, mac_str, count);
+                            em_pushed = true;
+                        }
+                    }
                 }
                 break;
 
