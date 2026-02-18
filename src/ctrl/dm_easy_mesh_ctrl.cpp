@@ -414,7 +414,6 @@ int dm_easy_mesh_ctrl_t::analyze_command_steer(em_bus_event_t *evt, em_cmd_t *cm
 
                 for (l = 0; l < cJSON_GetArraySize(sta_list_obj); l++) {
                     sta_obj = cJSON_GetArrayItem(sta_list_obj, l);
-                    memset(&steer_param, 0, sizeof(em_cmd_steer_params_t));
 
                     if ((sta_mac_obj = cJSON_GetObjectItem(sta_obj, "MACAddress")) == NULL) {
                         continue;
